@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TrackPortal - Consolidado Formación T</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .fade-in { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans min-h-screen">
+
+    <!-- Barra de Navegación Superior -->
+    <nav class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16 items-center">
+                <div class="flex items-center gap-2">
+                    <div class="bg-indigo-600 p-2 rounded-lg text-white">
+                        <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+                    </div>
+                    <span class="text-xl font-bold tracking-tight text-slate-800">Analítica Formación T</span>
+                </div>
+                <div class="flex items-center gap-4">
+                    <label class="cursor-pointer bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 border border-indigo-200">
+                        <i data-lucide="file-up" class="w-4 h-4"></i>
+                        Cargar CSV de Google Sheets
+                        <input type="file" id="csv-upload" accept=".csv" class="hidden" onchange="handleFileUpload(event)">
+                    </label>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto p-6 space-y-8 fade-in">
+        
+        <!-- KPIs Principales -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6" id="kpi-container">
+            <!-- Cargando KPIs... -->
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- Gráfico de Operadores -->
+            <div class="lg:col-span-2 bg-white p-6 rounded-3xl shadow-sm border border-slate-200">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="text-lg font-bold text-slate-800">Participantes por Operador</h3>
+                    <i data-lucide="users" class="text-slate-400"></i>
+                </div>
+                <div class="space-y-4" id="operator-chart">
+                    <!-- Barras dinámicas -->
+                </div>
+            </div>
+
+            <!-- Distribución por Mes -->
+            <div class="bg-white p-6 rounded-3xl shadow-sm border border-slate-200">
+                <h3 class="text-lg font-bold text-slate-800 mb-6">Actividad Mensual</h3>
+                <div class="space-y-3" id="month-chart">
+                    <!-- Lista de meses -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Tabla de Registros -->
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="p-6 border-b border-slate-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <h3 class="text-lg font-bold text-slate-800">Detalle de Formación 2026</h3>
+                <div class="relative w-full md:w-72">
+                    <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4"></i>
+                    <input type="text" id="search-input" placeholder="Buscar participante o curso..." 
+                           class="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all text-sm"
+                           oninput="filterTable(this.value)">
+                </div>
+            </div>
+            <div class="overflow-x-auto custom-scrollbar max-h-[500px]">
+                <table class="w-full text-left text-sm">
+                    <thead class="bg-slate-50 text-slate-500 sticky top-0 z-10">
+                        <tr>
+                            <th class="px-6 py-4 font-semibold uppercase tracking-wider">Mes</th>
+                            <th class="px-6 py-4 font-semibold uppercase tracking-wider">Nombre</th>
+                            <th class="px-6 py-4 font-semibold uppercase tracking-wider">Curso</th>
+                            <th class="px-6 py-4 font-semibold uppercase tracking-wider">Operador</th>
+                            <th class="px-6 py-4 font-semibold uppercase tracking-wider">Municipio</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100" id="main-table-body">
+                        <!-- Filas de datos -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        let allData = [];
+        let filteredData = [];
+
+        // --- PROCESAMIENTO DE ARCHIVOS ---
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                processCSV(text);
+            };
+            reader.readAsText(file);
+        }
+
+        function processCSV(csvText) {
+            const lines = csvText.split(/\r?\n/);
+            const headers = lines[0].split(',');
+            
+            // Mapeo básico basado en la estructura de tu archivo
+            // Columnas detectadas: MES(1), NOMBRE(3), Operador(5), CURSO(6), MUNICIPIO EMPRESA(11)
+            allData = lines.slice(1).filter(line => line.trim() !== "").map(line => {
+                const values = parseCSVLine(line);
+                return {
+                    mes: values[1] || 'N/A',
+                    nombre: values[3] || 'N/A',
+                    operador: values[5] || 'N/A',
+                    curso: values[6] || 'N/A',
+                    municipio: values[11] || 'N/A'
+                };
+            });
+
+            filteredData = [...allData];
+            updateDashboard();
+        }
+
+        // Función robusta para parsear CSV (maneja comas dentro de comillas)
+        function parseCSVLine(line) {
+            const result = [];
+            let current = '';
+            let inQuotes = false;
+            for (let i = 0; i < line.length; i++) {
+                const char = line[i];
+                if (char === '"') inQuotes = !inQuotes;
+                else if (char === ',' && !inQuotes) {
+                    result.push(current.trim());
+                    current = '';
+                } else {
+                    current += char;
+                }
+            }
+            result.push(current.trim());
+            return result;
+        }
+
+        // --- ACTUALIZACIÓN DE UI ---
+        function updateDashboard() {
+            renderKPIs();
+            renderCharts();
+            renderTable(filteredData);
+            lucide.createIcons();
+        }
+
+        function renderKPIs() {
+            const container = document.getElementById('kpi-container');
+            const total = allData.length;
+            const uniqueCourses = [...new Set(allData.map(d => d.curso))].length;
+            const uniqueOps = [...new Set(allData.map(d => d.operador))].length;
+            const manizalesCount = allData.filter(d => d.municipio === 'MANIZALES').length;
+
+            container.innerHTML = `
+                ${kpiCard('Total Registros', total, 'users', 'bg-blue-600')}
+                ${kpiCard('Cursos Activos', uniqueCourses, 'book-open', 'bg-indigo-600')}
+                ${kpiCard('Operadores', uniqueOps, 'building-2', 'bg-emerald-600')}
+                ${kpiCard('En Manizales', manizalesCount, 'map-pin', 'bg-amber-600')}
+            `;
+        }
+
+        function kpiCard(label, val, icon, color) {
+            return `
+                <div class="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 flex items-center gap-4">
+                    <div class="${color} p-3 rounded-2xl text-white shadow-lg">
+                        <i data-lucide="${icon}"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-bold text-slate-400 uppercase tracking-widest">${label}</p>
+                        <p class="text-2xl font-black text-slate-800">${val}</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderCharts() {
+            // Operadores Chart
+            const opCount = {};
+            allData.forEach(d => opCount[d.operador] = (opCount[d.operador] || 0) + 1);
+            const sortedOps = Object.entries(opCount).sort((a,b) => b[1] - a[1]).slice(0, 6);
+            const maxVal = Math.max(...Object.values(opCount), 1);
+
+            document.getElementById('operator-chart').innerHTML = sortedOps.map(([name, count]) => `
+                <div class="space-y-1">
+                    <div class="flex justify-between text-sm mb-1">
+                        <span class="font-semibold text-slate-700 truncate w-48">${name}</span>
+                        <span class="font-bold text-indigo-600">${count}</span>
+                    </div>
+                    <div class="w-full bg-slate-100 rounded-full h-2">
+                        <div class="bg-indigo-500 h-2 rounded-full transition-all duration-1000" style="width: ${(count/maxVal)*100}%"></div>
+                    </div>
+                </div>
+            `).join('');
+
+            // Mes Chart
+            const mesCount = {};
+            allData.forEach(d => mesCount[d.mes] = (mesCount[d.mes] || 0) + 1);
+            document.getElementById('month-chart').innerHTML = Object.entries(mesCount).map(([mes, count]) => `
+                <div class="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
+                    <span class="font-medium text-slate-600">${mes}</span>
+                    <span class="bg-white px-3 py-1 rounded-lg text-xs font-black shadow-sm text-slate-800">${count} pers.</span>
+                </div>
+            `).join('');
+        }
+
+        function renderTable(data) {
+            const body = document.getElementById('main-table-body');
+            body.innerHTML = data.map(d => `
+                <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-6 py-4 font-medium text-slate-500">${d.mes}</td>
+                    <td class="px-6 py-4 font-bold text-slate-800">${d.nombre}</td>
+                    <td class="px-6 py-4">
+                        <span class="text-indigo-600 font-medium">${d.curso}</span>
+                    </td>
+                    <td class="px-6 py-4 text-slate-600">${d.operador}</td>
+                    <td class="px-6 py-4">
+                        <span class="bg-slate-100 text-slate-600 px-2 py-1 rounded text-xs font-bold">${d.municipio}</span>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function filterTable(query) {
+            const lowQuery = query.toLowerCase();
+            filteredData = allData.filter(d => 
+                d.nombre.toLowerCase().includes(lowQuery) || 
+                d.curso.toLowerCase().includes(lowQuery)
+            );
+            renderTable(filteredData);
+        }
+
+        // Carga inicial de ejemplo para que no esté vacío al abrir
+        window.onload = () => {
+            const mockCSV = `PU,MES,DOCUMENTO,NOMBRE,FORMACIÓN,Operador,CURSO,INICIO,FIN,NIT,EMPRESA,MUNICIPIO\n1,ENERO,,ESTEFANNY CARMONA,,CENTRO COLOMBO,,,,,CHINCHINÁ\n2,FEBRERO,,MARIANA VALENCIA,,UNIVERSIDAD CATOLICA,ISO 9001,,,,MANIZALES`;
+            processCSV(mockCSV);
+            lucide.createIcons();
+        };
+    </script>
+</body>
+</html>
